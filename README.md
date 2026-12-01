@@ -1,39 +1,158 @@
-# ifba
+# SavePoint
 
-## SavePoint
+O SavePoint é um aplicativo móvel desenvolvido em Flutter para armazenar, visualizar e comentar capturas de tela de jogos. Nesta segunda versão, os dados deixaram de ser armazenados em arquivos JSON estáticos e passaram a ser fornecidos por uma API REST integrada a um banco de dados PostgreSQL.
 
-A new Flutter project.
+## Arquitetura do projeto
 
-## Executar o projeto
+O projeto utiliza três containers Docker:
 
-Com o Flutter instalado, na primeira vez que baixar o repositório execute:
+- `api`: API REST desenvolvida em Flask na porta `8080`.
+- `database`: banco PostgreSQL na porta `5432`.
+- `files`: servidor Nginx para disponibilizar as imagens na porta `8081`.
 
-```bash
+O aplicativo Flutter envia requisições HTTP para a API. A API consulta ou altera os dados no PostgreSQL e o servidor de arquivos entrega as imagens das capturas.
+
+## Pré-requisitos
+
+Instale os seguintes programas antes de executar o projeto:
+
+- Flutter SDK
+- Docker Desktop
+- Android Studio ou um emulador Android configurado
+
+Verifique as instalações com:
+
+```powershell
+flutter --version
+docker --version
+docker compose version
+```
+
+## Executar o back-end
+
+Na pasta principal do projeto, execute:
+
+```powershell
+docker compose up --build
+```
+
+Os containers iniciam na seguinte ordem: PostgreSQL, API e servidor de arquivos.
+
+Para verificar se a API está funcionando:
+
+```text
+http://localhost:8080/health
+```
+
+Para verificar o servidor de imagens:
+
+```text
+http://localhost:8081/
+```
+
+Para encerrar os containers, pressione `Ctrl+C`. Para encerrar e remover os containers:
+
+```powershell
+docker compose down
+```
+
+Não use `docker compose down -v` durante os testes, pois essa opção remove o volume do banco e apaga os dados persistidos.
+
+## Executar o aplicativo
+
+Com o Docker em execução, instale as dependências do Flutter:
+
+```powershell
 flutter pub get
+```
+
+Inicie um emulador Android e execute:
+
+```powershell
 flutter run
 ```
 
-O `flutter pub get` instala as dependências do projeto. Sem essa etapa, o editor
-pode mostrar erros de imports e tipos que desaparecem depois que as dependências
-são resolvidas.
+O aplicativo está configurado por padrão para acessar os containers através de `10.0.2.2`, endereço usado pelo emulador Android para alcançar o computador hospedeiro.
 
-Para verificar o código e executar os testes:
+## Login
 
-```bash
-flutter analyze
-flutter test
+Usuário padrão:
+
+- Usuário: `admin`
+- Senha: `admin`
+
+Outros usuários disponíveis no banco podem ser consultados no arquivo `backend/db/init.sql`.
+
+## Principais recursos
+
+- Login de usuários.
+- Listagem paginada de capturas.
+- Lazy-loading ao percorrer a galeria.
+- Busca no servidor por título, jogo e localização.
+- Filtro por tipo de captura.
+- Visualização detalhada das capturas.
+- Comentários armazenados no banco de dados.
+- Exclusão de comentários.
+- Curtidas persistidas no banco de dados.
+- Entrega das imagens por servidor Nginx.
+
+## Integração com a API
+
+A classe `lib/servico_api.dart` concentra as chamadas HTTP feitas pelo aplicativo.
+
+Principais endpoints:
+
+- `GET /health`: verifica o funcionamento da API.
+- `POST /auth/login`: autentica um usuário.
+- `GET /captures`: lista capturas com paginação, filtro e busca.
+- `GET /captures/{id}`: retorna uma captura específica.
+- `GET /captures/{id}/comments`: lista os comentários de uma captura.
+- `POST /captures/{id}/comments`: adiciona um comentário.
+- `DELETE /comments/{id}`: remove um comentário.
+- `POST /captures/{id}/likes`: alterna a curtida de um usuário.
+
+Na galeria, o aplicativo solicita inicialmente duas capturas. Conforme o usuário aproxima-se do fim da lista, novas capturas são solicitadas à API com um novo valor de deslocamento, implementando lazy-loading.
+
+## Banco de dados
+
+O PostgreSQL utiliza as seguintes tabelas principais:
+
+- `users`: usuários do aplicativo.
+- `captures`: dados das capturas.
+- `capture_blobs`: arquivos associados às capturas.
+- `comments`: comentários das capturas.
+- `capture_likes`: relação entre usuários e capturas curtidas.
+
+O volume Docker `savepoint-db` persiste os dados mesmo após reiniciar ou recriar os containers. A primeira inicialização executa o script `backend/db/init.sql`, responsável por criar as tabelas e inserir os dados iniciais.
+
+## Substituição dos arquivos JSON
+
+Na primeira avaliação, capturas e comentários eram carregados de arquivos JSON. Nesta versão, esses arquivos foram removidos e substituídos por dados armazenados no PostgreSQL.
+
+As imagens continuam em arquivos, mas agora são entregues por um servidor web em container separado. Os dados estruturais, comentários e curtidas são fornecidos pela API e persistidos no banco.
+
+## Executar em um celular físico
+
+Em um celular físico conectado à mesma rede Wi-Fi do computador, substitua `10.0.2.2` pelo endereço IP local do computador.
+
+Execute o aplicativo informando os endereços da API e dos arquivos:
+
+```powershell
+flutter run --dart-define=API_BASE_URL=http://SEU_IP:8080 --dart-define=FILES_BASE_URL=http://SEU_IP:8081
 ```
 
-## Getting Started
+Substitua `SEU_IP` pelo endereço IPv4 exibido pelo computador.
 
-This project is a starting point for a Flutter application.
+## Testar o projeto
 
-A few resources to get you started if this is your first Flutter project:
+Analisar o código Flutter:
 
-- [Learn Flutter](https://docs.flutter.dev/get-started/learn-flutter)
-- [Write your first Flutter app](https://docs.flutter.dev/get-started/codelab)
-- [Flutter learning resources](https://docs.flutter.dev/reference/learning-resources)
+```powershell
+flutter analyze
+```
 
-For help getting started with Flutter development, view the
-[online documentation](https://docs.flutter.dev/), which offers tutorials,
-samples, guidance on mobile development, and a full API reference.
+Executar os testes:
+
+```powershell
+flutter test
+```
