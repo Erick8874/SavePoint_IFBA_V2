@@ -1,7 +1,4 @@
-import 'dart:convert';
-
 import 'package:flutter/material.dart';
-import 'package:flutter/services.dart';
 import 'package:save_point/componentes/cartao_comentario.dart';
 import 'package:save_point/componentes/cartao_detalhes_captura.dart';
 import 'package:save_point/componentes/controles_usuario.dart';
@@ -10,6 +7,7 @@ import 'package:save_point/gerenciador_estado.dart';
 import 'package:page_view_dot_indicator/page_view_dot_indicator.dart';
 import 'package:provider/provider.dart';
 import 'package:toast/toast.dart';
+import 'package:save_point/servico_api.dart';
 
 class Detalhes extends StatefulWidget {
   const Detalhes({super.key});
@@ -79,14 +77,7 @@ class _DetalhesState extends State<Detalhes> {
   }
 
   Future<dynamic> _acessarCaptura(int idCaptura) async {
-    final String conteudo = await rootBundle.loadString(
-      "recursos/jsons/capturas.json",
-    );
-    final dynamic dicionario = json.decode(conteudo);
-
-    return dicionario["capturas"].firstWhere(
-      (captura) => captura["_id"] == idCaptura,
-    );
+    return ServicoApi.captura(idCaptura);
   }
 
   void _carregarCaptura() {
@@ -103,11 +94,7 @@ class _DetalhesState extends State<Detalhes> {
   }
 
   Future<List<dynamic>> _acessarComentarios() async {
-    final String conteudo = await rootBundle.loadString(
-      "recursos/jsons/comentarios_capturas.json",
-    );
-    final dynamic dicionario = json.decode(conteudo);
-    return dicionario["comentarios"];
+    return ServicoApi.comentarios(_captura["_id"] as int);
   }
 
   Future<void> _carregarComentarios() async {
@@ -204,14 +191,26 @@ class _DetalhesState extends State<Detalhes> {
                         },
                       );
                     },
-                    onDismissed: (direction) {
-                      estadoApp.removerComentario(
-                        _captura["_id"] as int,
-                        comentario["_id"] as int,
-                      );
-                      setState(() {
-                        _comentarios.removeAt(index);
-                      });
+                    onDismissed: (direction) async {
+                      try {
+                        await ServicoApi.removerComentario(
+                          comentario["_id"] as int,
+                        );
+                        estadoApp.removerComentario(
+                          _captura["_id"] as int,
+                          comentario["_id"] as int,
+                        );
+                        if (!mounted) return;
+                        setState(() {
+                          _comentarios.removeAt(index);
+                        });
+                      } catch (_) {
+                        Toast.show(
+                          "Não foi possível remover o comentário",
+                          duration: Toast.lengthLong,
+                          gravity: Toast.bottom,
+                        );
+                      }
                     },
                     child: CartaoComentario(
                       comentario: comentario,
@@ -224,7 +223,7 @@ class _DetalhesState extends State<Detalhes> {
           );
   }
 
-  void _adicionarComentario(String conteudo) {
+  Future<void> _adicionarComentario(String conteudo) async {
     final texto = conteudo.trim();
     if (texto.isEmpty) {
       Toast.show(
@@ -236,11 +235,28 @@ class _DetalhesState extends State<Detalhes> {
     }
 
     final idCaptura = _captura["_id"] as int;
-    estadoApp.adicionarComentario(idCaptura, texto);
-    setState(() {
-      _comentarios = estadoApp.comentariosDaCaptura(idCaptura);
-      _controladorNovoComentario.clear();
-    });
+    try {
+      final usuario = estadoApp.usuario!;
+      final comentario = await ServicoApi.adicionarComentario(
+        idCaptura,
+        usuario.email,
+        usuario.nome,
+        texto,
+      );
+      estadoApp.adicionarComentario(idCaptura, texto);
+      if (!mounted) return;
+      setState(() {
+        _comentarios.insert(0, comentario);
+        _controladorNovoComentario.clear();
+      });
+    } catch (_) {
+      Toast.show(
+        "Não foi possível adicionar o comentário",
+        duration: Toast.lengthLong,
+        gravity: Toast.bottom,
+      );
+      return;
+    }
 
     Toast.show(
       "comentário adicionado",
@@ -249,7 +265,7 @@ class _DetalhesState extends State<Detalhes> {
     );
   }
 
-  void _onCurtiuDescurtiu() {
+  Future<void> _onCurtiuDescurtiu() async {
     final usuario = estadoApp.usuario;
     if (usuario == null) {
       return;
@@ -258,7 +274,24 @@ class _DetalhesState extends State<Detalhes> {
     final idCaptura = _captura["_id"] as int;
     final curtidasIniciais = _captura["likes"] as int;
     final vaiCurtir = !estadoApp.usuarioCurtiuCaptura(idCaptura, usuario.email);
-    estadoApp.alternarCurtida(idCaptura, curtidasIniciais, usuario.email);
+    try {
+      final resultado = await ServicoApi.alternarCurtida(
+        idCaptura,
+        usuario.email,
+      );
+      estadoApp.alternarCurtida(idCaptura, curtidasIniciais, usuario.email);
+      if (!mounted) return;
+      setState(() {
+        _captura['likes'] = resultado['likes'];
+      });
+    } catch (_) {
+      Toast.show(
+        "Não foi possível alterar a curtida",
+        duration: Toast.lengthLong,
+        gravity: Toast.bottom,
+      );
+      return;
+    }
 
     Toast.show(
       vaiCurtir ? "você curtiu esta captura" : "curtida removida",

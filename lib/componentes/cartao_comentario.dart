@@ -13,14 +13,11 @@ class CartaoComentario extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    String dataFormatada = DateFormat(
-      'dd/MM/yyyy HH:mm',
-    ).format(DateTime.parse(comentario["datetime"]));
+    String dataFormatada = DateFormat('dd/MM/yyyy HH:mm')
+        .format(DateTime.parse(comentario["datetime"]));
 
     return Card(
-      color: somenteLeitura
-          ? const Color(0xFF2C2838)
-          : const Color(0xFF2A3D32),
+      color: somenteLeitura ? const Color(0xFF2C2838) : const Color(0xFF2A3D32),
       child: Column(
         children: [
           Padding(

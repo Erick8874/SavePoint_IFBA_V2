@@ -1,0 +1,31 @@
+services:
+  database:
+    image: postgres:16-alpine
+    environment:
+      POSTGRES_DB: savepoint
+      POSTGRES_USER: savepoint
+      POSTGRES_PASSWORD: savepoint
+    volumes:
+      - savepoint-db:/var/lib/postgresql/data
+      - ./backend/db/init.sql:/docker-entrypoint-initdb.d/init.sql:ro
+    ports:
+      - "5432:5432"
+
+  api:
+    build: ./backend/api
+    environment:
+      DATABASE_URL: postgresql://savepoint:savepoint@database:5432/savepoint
+    depends_on:
+      - database
+    ports:
+      - "8080:8080"
+
+  files:
+    build: ./backend/files
+    volumes:
+      - ./recursos/imagens:/usr/share/nginx/html:ro
+    ports:
+      - "8081:8081"
+
+volumes:
+  savepoint-db:

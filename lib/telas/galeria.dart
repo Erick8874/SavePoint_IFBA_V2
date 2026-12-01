@@ -1,12 +1,10 @@
-import 'dart:convert';
-
 import 'package:flutter/material.dart';
-import 'package:flutter/services.dart';
 import 'package:save_point/autenticador.dart';
 import 'package:save_point/componentes/cartao_captura.dart';
 import 'package:save_point/gerenciador_estado.dart';
 import 'package:save_point/util/tipo_captura.dart';
 import 'package:toast/toast.dart';
+import 'package:save_point/servico_api.dart';
 
 class Galeria extends StatefulWidget {
   const Galeria({super.key});
@@ -19,31 +17,74 @@ class _GaleriaState extends State<Galeria> {
   List<dynamic> _todasCapturas = [];
   List<dynamic> _capturas = [];
   bool _carregandoCapturas = false;
+  bool _atualizandoPorPull = false;
   bool _falhaAoCarregarCapturas = false;
   String _filtro = "";
   String _tipoSelecionado = TipoCaptura.todos;
 
   final TextEditingController _controladorFiltro = TextEditingController();
+  final ScrollController _controladorLista = ScrollController();
+  int _proximaPagina = 0;
+  bool _carregandoMais = false;
+  bool _possuiMais = true;
+  static const int _tamanhoPagina = 2;
 
   @override
   void initState() {
     super.initState();
     ToastContext().init(context);
     _carregarCapturas();
+    _controladorLista.addListener(_ouvirFimDaLista);
   }
 
   @override
   void dispose() {
     _controladorFiltro.dispose();
+    _controladorLista.dispose();
     super.dispose();
   }
 
-  Future<List<dynamic>> _acessarCapturas() async {
-    final String conteudo = await rootBundle.loadString(
-      "recursos/jsons/capturas.json",
+  Future<List<dynamic>> _acessarCapturas({bool reiniciar = false}) async {
+    if (reiniciar) {
+      _proximaPagina = 0;
+      _possuiMais = true;
+    }
+    final dados = await ServicoApi.capturas(
+      offset: reiniciar ? 0 : _proximaPagina,
+      limit: _tamanhoPagina,
+      tipo: _tipoSelecionado,
+      filtro: _filtro,
     );
-    final dynamic dicionario = json.decode(conteudo);
-    return dicionario["capturas"];
+    final capturas = dados['capturas'] as List<dynamic>;
+    _possuiMais = dados['has_more'] as bool;
+    _proximaPagina += capturas.length;
+    return capturas;
+  }
+
+  void _ouvirFimDaLista() {
+    if (_controladorLista.position.pixels >=
+            _controladorLista.position.maxScrollExtent - 200 &&
+        !_carregandoMais &&
+        _possuiMais &&
+        !_carregandoCapturas) {
+      _carregarMaisCapturas();
+    }
+  }
+
+  void _carregarSeViewportNaoPreenchida() {
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted ||
+          !_controladorLista.hasClients ||
+          _carregandoCapturas ||
+          _carregandoMais ||
+          !_possuiMais) {
+        return;
+      }
+
+      if (_controladorLista.position.extentAfter <= 200) {
+        _carregarMaisCapturas();
+      }
+    });
   }
 
   bool _correspondeFiltro(dynamic captura, String filtro) {
@@ -83,7 +124,7 @@ class _GaleriaState extends State<Galeria> {
     });
 
     try {
-      final capturas = await _acessarCapturas();
+      final capturas = await _acessarCapturas(reiniciar: true);
       if (!mounted) {
         return;
       }
@@ -93,6 +134,7 @@ class _GaleriaState extends State<Galeria> {
         _capturas = _filtrarCapturas();
         _carregandoCapturas = false;
       });
+      _carregarSeViewportNaoPreenchida();
     } catch (_) {
       if (!mounted) {
         return;
@@ -107,25 +149,49 @@ class _GaleriaState extends State<Galeria> {
   }
 
   Future<void> _atualizarCapturas() async {
-    _capturas = [];
     _controladorFiltro.text = "";
     _filtro = "";
     _tipoSelecionado = TipoCaptura.todos;
-    _carregarCapturas();
+    ServicoApi.invalidarCacheImagens();
+    setState(() {
+      _atualizandoPorPull = true;
+      _capturas = _filtrarCapturas();
+    });
+    try {
+      await _carregarCapturas();
+    } finally {
+      if (mounted) {
+        setState(() => _atualizandoPorPull = false);
+      }
+    }
+  }
+
+  Future<void> _carregarMaisCapturas() async {
+    if (_carregandoMais || !_possuiMais) return;
+    setState(() => _carregandoMais = true);
+    try {
+      final novas = await _acessarCapturas();
+      if (!mounted) return;
+      setState(() {
+        _todasCapturas.addAll(novas);
+        _capturas = _filtrarCapturas();
+        _carregandoMais = false;
+      });
+      _carregarSeViewportNaoPreenchida();
+    } catch (_) {
+      if (!mounted) return;
+      setState(() => _carregandoMais = false);
+    }
   }
 
   void _aplicarFiltro(String filtro) {
-    setState(() {
-      _filtro = filtro;
-      _capturas = _filtrarCapturas();
-    });
+    _filtro = filtro;
+    _carregarCapturas();
   }
 
   void _selecionarTipo(String tipo) {
-    setState(() {
-      _tipoSelecionado = tipo;
-      _capturas = _filtrarCapturas();
-    });
+    _tipoSelecionado = tipo;
+    _carregarCapturas();
   }
 
   Future<void> _alternarSessao() async {
@@ -204,7 +270,7 @@ class _GaleriaState extends State<Galeria> {
             ),
           ),
           Expanded(
-            child: _carregandoCapturas
+            child: _carregandoCapturas && !_atualizandoPorPull
                 ? const Center(child: CircularProgressIndicator())
                 : _falhaAoCarregarCapturas
                 ? ListView(
@@ -241,6 +307,7 @@ class _GaleriaState extends State<Galeria> {
                         : GridView.builder(
                             scrollDirection: Axis.vertical,
                             physics: const AlwaysScrollableScrollPhysics(),
+                            controller: _controladorLista,
                             padding: const EdgeInsets.all(6),
                             gridDelegate:
                                 const SliverGridDelegateWithFixedCrossAxisCount(
@@ -249,8 +316,18 @@ class _GaleriaState extends State<Galeria> {
                                   mainAxisSpacing: 6,
                                   childAspectRatio: 0.62,
                                 ),
-                            itemCount: _capturas.length,
+                            itemCount:
+                                _capturas.length +
+                                ((_carregandoMais || _possuiMais) ? 1 : 0),
                             itemBuilder: (context, index) {
+                              if (index >= _capturas.length) {
+                                return const Center(
+                                  child: Padding(
+                                    padding: EdgeInsets.all(12),
+                                    child: CircularProgressIndicator(),
+                                  ),
+                                );
+                              }
                               return CartaoCaptura(captura: _capturas[index]);
                             },
                           ),

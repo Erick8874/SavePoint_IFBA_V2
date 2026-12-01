@@ -1,4 +1,5 @@
 import 'package:save_point/usuario.dart';
+import 'package:save_point/servico_api.dart';
 
 class Autenticador {
   static const String usuarioPadrao = "admin";
@@ -8,13 +9,12 @@ class Autenticador {
     String usuario = usuarioPadrao,
     String senha = senhaPadrao,
   }) async {
-    await Future.delayed(const Duration(milliseconds: 400));
-
-    if (usuario.trim().toLowerCase() != usuarioPadrao || senha != senhaPadrao) {
+    try {
+      final dados = await ServicoApi.login(usuario, senha);
+      return Usuario(dados['nome'] as String, dados['email'] as String);
+    } catch (_) {
       return null;
     }
-
-    return Usuario("Administrador", usuarioPadrao);
   }
 
   static Future<void> logout() async {

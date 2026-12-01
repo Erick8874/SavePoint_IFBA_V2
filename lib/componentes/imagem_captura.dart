@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:save_point/servico_api.dart';
 import 'package:save_point/util/tipo_captura.dart';
 
 class ImagemCaptura extends StatelessWidget {
@@ -19,8 +20,8 @@ class ImagemCaptura extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return Image.asset(
-      caminho,
+    return Image.network(
+      ServicoApi.arquivo(caminho),
       fit: fit,
       width: width,
       height: height,

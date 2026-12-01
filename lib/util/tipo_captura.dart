@@ -7,13 +7,7 @@ class TipoCaptura {
   static const String local = "local";
   static const String cena = "cena";
 
-  static const List<String> filtros = [
-    todos,
-    bug,
-    easterEgg,
-    local,
-    cena,
-  ];
+  static const List<String> filtros = [todos, bug, easterEgg, local, cena];
 
   static String rotulo(String tipo) {
     switch (tipo) {

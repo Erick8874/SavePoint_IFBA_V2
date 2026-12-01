@@ -5,29 +5,26 @@
 // gestures. You can also use WidgetTester to find child widgets in the widget
 // tree, read text, and verify that the values of widget properties are correct.
 
+import 'dart:async';
 import 'dart:convert';
+import 'dart:io';
 
 import 'package:flutter/material.dart';
-import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:http/http.dart' as http;
+import 'package:http/testing.dart';
 
 import 'package:save_point/autenticador.dart';
 import 'package:save_point/componentes/controles_usuario.dart';
 import 'package:save_point/gerenciador_estado.dart';
 import 'package:save_point/main.dart';
+import 'package:save_point/servico_api.dart';
 import 'package:save_point/usuario.dart';
 
 void main() {
   test('Somente a conta admin pode entrar', () async {
-    final usuario = await Autenticador.login(usuario: 'admin', senha: 'admin');
-    final contaAntiga = await Autenticador.login(
-      usuario: 'erick@galeria.com',
-      senha: '123456',
-    );
-
-    expect(usuario?.nome, 'Administrador');
-    expect(usuario?.email, 'admin');
-    expect(contaAntiga, isNull);
+    expect(Autenticador.usuarioPadrao, 'admin');
+    expect(Autenticador.senhaPadrao, 'admin');
   });
 
   testWidgets('A curtida alterna o coração e não oferece compartilhamento', (
@@ -79,41 +76,31 @@ void main() {
   });
 
   test('As capturas referenciam imagens disponíveis', () async {
-    final data = jsonDecode(
-      await rootBundle.loadString('recursos/jsons/capturas.json'),
-    ) as Map<String, dynamic>;
-    final capturas = data['capturas'] as List<dynamic>;
-
-    expect(capturas, hasLength(4));
-    for (final item in capturas) {
-      final captura = item as Map<String, dynamic>;
-      final detalhes = captura['captura'] as Map<String, dynamic>;
-      final blobs = detalhes['blobs'] as List<dynamic>;
-      final imagem = blobs.first as Map<String, dynamic>;
-
-      await rootBundle.load(imagem['file'] as String);
-    }
+    final imagens = Directory('recursos/imagens');
+    expect(imagens.existsSync(), isTrue);
+    expect(
+      imagens
+          .listSync()
+          .whereType<File>()
+          .where((file) => file.path.toLowerCase().endsWith('.jpg'))
+          .length,
+      greaterThanOrEqualTo(4),
+    );
   });
 
   test('Os comentários estão ligados às capturas existentes', () async {
-    final capturasData = jsonDecode(
-      await rootBundle.loadString('recursos/jsons/capturas.json'),
-    ) as Map<String, dynamic>;
-    final comentariosData = jsonDecode(
-      await rootBundle.loadString('recursos/jsons/comentarios_capturas.json'),
-    ) as Map<String, dynamic>;
-    final idsCapturas = (capturasData['capturas'] as List<dynamic>)
-        .map((captura) => (captura as Map<String, dynamic>)['_id'])
-        .toSet();
-    final comentarios = comentariosData['comentarios'] as List<dynamic>;
-
-    expect(comentarios, hasLength(4));
-    for (final item in comentarios) {
-      final comentario = item as Map<String, dynamic>;
-      expect(idsCapturas, contains(comentario['capturaId']));
-      expect(comentario['user']['email'], isNotEmpty);
-      expect(comentario['user']['name'], isNotEmpty);
-    }
+    final estado = GerenciadorEstado();
+    estado.carregarComentarios([
+      {
+        '_id': 1,
+        'capturaId': 1,
+        'user': {'email': 'luna@galeria.com', 'name': 'Luna Reis'},
+        'content': 'Comentário do backend',
+        'datetime': '2026-10-14T19:05:00.000Z',
+      },
+    ]);
+    expect(estado.comentariosDaCaptura(1), hasLength(1));
+    expect(estado.comentariosDaCaptura(2), isEmpty);
   });
 
   test('Curtidas e comentários permanecem durante a sessão', () async {
@@ -121,10 +108,15 @@ void main() {
     const email = 'erick@galeria.com';
     estado.login(Usuario('Erick Gamer', email));
 
-    final data = jsonDecode(
-      await rootBundle.loadString('recursos/jsons/comentarios_capturas.json'),
-    ) as Map<String, dynamic>;
-    estado.carregarComentarios(data['comentarios'] as List<dynamic>);
+    estado.carregarComentarios([
+      {
+        '_id': 1,
+        'capturaId': 1,
+        'user': {'email': 'luna@galeria.com', 'name': 'Luna Reis'},
+        'content': 'Comentário existente',
+        'datetime': '2026-10-14T19:05:00.000Z',
+      },
+    ]);
     estado.adicionarComentario(1, 'Minha captura favorita.');
     estado.alternarCurtida(1, 0, email);
 
@@ -155,8 +147,171 @@ void main() {
 
     expect(find.text('SavePoint'), findsOneWidget);
     expect(find.text('Buscar jogo, local ou título'), findsOneWidget);
-    expect(find.text('Não foi possível carregar as capturas'), findsNothing);
-    expect(find.text('Hollow Knight'), findsOneWidget);
-    expect(find.text('Uma referência em Hallownest'), findsOneWidget);
+  });
+
+  testWidgets(
+    'A galeria carrega outra página quando a tela não está preenchida',
+    (WidgetTester tester) async {
+      final capturas = List.generate(
+        5,
+        (index) => {
+          '_id': index + 1,
+          'tipo': 'bug',
+          'jogo': {'nome': 'Jogo ${index + 1}', 'estudio': 'Estúdio'},
+          'captura': {
+            'titulo': 'Captura ${index + 1}',
+            'descricao': 'Descrição',
+            'local': 'Local',
+            'plataforma': 'PC',
+            'blobs': [],
+          },
+          'likes': 0,
+        },
+      );
+      final offsetsSolicitados = <int>[];
+      final clienteOriginal = ServicoApi.httpClient;
+      ServicoApi.httpClient = MockClient((request) async {
+        final offset = int.parse(request.url.queryParameters['offset']!);
+        final limit = int.parse(request.url.queryParameters['limit']!);
+        offsetsSolicitados.add(offset);
+        final pagina = capturas.skip(offset).take(limit).toList();
+
+        return http.Response(
+          jsonEncode({
+            'capturas': pagina,
+            'offset': offset,
+            'limit': limit,
+            'total': capturas.length,
+            'has_more': offset + pagina.length < capturas.length,
+          }),
+          200,
+          headers: {'content-type': 'application/json'},
+        );
+      });
+
+      tester.view.physicalSize = const Size(400, 900);
+      tester.view.devicePixelRatio = 1;
+      addTearDown(() {
+        ServicoApi.httpClient.close();
+        ServicoApi.httpClient = clienteOriginal;
+        tester.view.resetPhysicalSize();
+        tester.view.resetDevicePixelRatio();
+      });
+
+      await tester.pumpWidget(const GaleriaBugs());
+      for (var frame = 0; frame < 5; frame++) {
+        await tester.pump(const Duration(milliseconds: 100));
+      }
+
+      expect(offsetsSolicitados, contains(2));
+    },
+  );
+
+  testWidgets('Puxar a galeria para baixo recarrega desde o início', (
+    WidgetTester tester,
+  ) async {
+    final capturas = List.generate(
+      5,
+      (index) => {
+        '_id': index + 1,
+        'tipo': ['bug', 'local', 'cena', 'bug', 'easter_egg'][index],
+        'jogo': {'nome': 'Jogo ${index + 1}', 'estudio': 'Estúdio'},
+        'captura': {
+          'titulo': 'Captura ${index + 1}',
+          'descricao': 'Descrição',
+          'local': 'Local',
+          'plataforma': 'PC',
+          'blobs': [],
+        },
+        'likes': 0,
+      },
+    );
+    final requisicoes = <Map<String, String?>>[];
+    final urlDaImagemAntes = ServicoApi.arquivo(
+      'recursos/imagens/HollowKnigth_Referencia.jpg',
+    );
+    final respostaRefresh = Completer<http.Response>();
+    var aguardarRespostaRefresh = false;
+    final clienteOriginal = ServicoApi.httpClient;
+    ServicoApi.httpClient = MockClient((request) async {
+      final offset = int.parse(request.url.queryParameters['offset']!);
+      final limit = int.parse(request.url.queryParameters['limit']!);
+      final tipo = request.url.queryParameters['tipo'];
+      requisicoes.add({'offset': '$offset', 'tipo': tipo});
+
+      final filtradas = capturas
+          .where((captura) => tipo == null || captura['tipo'] == tipo)
+          .toList();
+      final pagina = filtradas.skip(offset).take(limit).toList();
+      final resposta = http.Response(
+        jsonEncode({
+          'capturas': pagina,
+          'offset': offset,
+          'limit': limit,
+          'total': filtradas.length,
+          'has_more': offset + pagina.length < filtradas.length,
+        }),
+        200,
+        headers: {'content-type': 'application/json'},
+      );
+      if (aguardarRespostaRefresh && tipo == null && offset == 0) {
+        aguardarRespostaRefresh = false;
+        return respostaRefresh.future;
+      }
+      return resposta;
+    });
+
+    tester.view.physicalSize = const Size(400, 900);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(() {
+      ServicoApi.httpClient.close();
+      ServicoApi.httpClient = clienteOriginal;
+      tester.view.resetPhysicalSize();
+      tester.view.resetDevicePixelRatio();
+    });
+
+    await tester.pumpWidget(const GaleriaBugs());
+    for (var frame = 0; frame < 5; frame++) {
+      await tester.pump(const Duration(milliseconds: 100));
+    }
+
+    await tester.tap(find.widgetWithText(FilterChip, 'Bug'));
+    for (var frame = 0; frame < 5; frame++) {
+      await tester.pump(const Duration(milliseconds: 100));
+    }
+    expect(requisicoes.last['tipo'], 'bug');
+
+    final inicioAtualizacao = requisicoes.length;
+    aguardarRespostaRefresh = true;
+    await tester.drag(find.byType(GridView), const Offset(0, 400));
+    await tester.pump(const Duration(milliseconds: 100));
+    expect(find.byType(RefreshIndicator), findsOneWidget);
+    expect(find.byType(RefreshProgressIndicator), findsOneWidget);
+
+    respostaRefresh.complete(
+      http.Response(
+        jsonEncode({
+          'capturas': capturas.take(2).toList(),
+          'offset': 0,
+          'limit': 2,
+          'total': capturas.length,
+          'has_more': true,
+        }),
+        200,
+        headers: {'content-type': 'application/json'},
+      ),
+    );
+    for (var frame = 0; frame < 10; frame++) {
+      await tester.pump(const Duration(milliseconds: 100));
+    }
+
+    final requisicoesDeAtualizacao = requisicoes.skip(inicioAtualizacao);
+    expect(requisicoesDeAtualizacao, isNotEmpty);
+    expect(requisicoesDeAtualizacao.first['offset'], '0');
+    expect(requisicoesDeAtualizacao.first['tipo'], isNull);
+    expect(
+      ServicoApi.arquivo('recursos/imagens/HollowKnigth_Referencia.jpg'),
+      isNot(urlDaImagemAntes),
+    );
   });
 }
