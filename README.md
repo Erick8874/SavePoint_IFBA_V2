@@ -105,11 +105,17 @@ Principais endpoints:
 - `GET /health`: verifica o funcionamento da API.
 - `POST /auth/login`: autentica um usuário.
 - `GET /captures`: lista capturas com paginação, filtro e busca.
-- `GET /captures/{id}`: retorna uma captura específica.
+- `GET /captures/{id}?email=...`: retorna uma captura específica e, quando
+  informado, se o usuário já curtiu.
 - `GET /captures/{id}/comments`: lista os comentários de uma captura.
 - `POST /captures/{id}/comments`: adiciona um comentário.
 - `DELETE /comments/{id}`: remove um comentário.
 - `POST /captures/{id}/likes`: alterna a curtida de um usuário.
+
+As curtidas são mantidas em `capture_likes`; o total e o estado do usuário são
+reconsultados no banco ao carregar a captura. Novas instalações não recebem
+comentários de demonstração: a lista começa vazia e mostra comentários enviados
+pelos usuários.
 
 Na galeria, o aplicativo solicita inicialmente duas capturas. Conforme o usuário aproxima-se do fim da lista, novas capturas são solicitadas à API com um novo valor de deslocamento, implementando lazy-loading.
 
@@ -124,6 +130,14 @@ O PostgreSQL utiliza as seguintes tabelas principais:
 - `capture_likes`: relação entre usuários e capturas curtidas.
 
 O volume Docker `savepoint-db` persiste os dados mesmo após reiniciar ou recriar os containers. A primeira inicialização executa o script `backend/db/init.sql`, responsável por criar as tabelas e inserir os dados iniciais.
+
+Se o banco já havia sido inicializado antes da remoção dos comentários de
+demonstração, o script de inicialização não é executado novamente. Para apagar
+somente os quatro comentários de exemplo sem remover curtidas ou outros dados:
+
+```powershell
+docker compose exec -T database psql -U savepoint -d savepoint -c "DELETE FROM comments WHERE (capture_id, content) IN ((1, 'Acho que já vi algo parecido em outro jogo.'), (2, 'Como é que pega isso agora???'), (3, 'Japantown a noite é a parte mais bonita de Night City.'), (4, 'Esse aí se quebrou kkkk.'));"
+```
 
 ## Substituição dos arquivos JSON
 

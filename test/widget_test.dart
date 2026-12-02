@@ -27,6 +27,24 @@ void main() {
     expect(Autenticador.senhaPadrao, 'admin');
   });
 
+  test('A captura consulta o estado de curtida do usuário', () async {
+    final clienteOriginal = ServicoApi.httpClient;
+    ServicoApi.httpClient = MockClient((request) async {
+      expect(request.url.path, '/captures/1');
+      expect(request.url.queryParameters['email'], 'erick@galeria.com');
+      return http.Response(jsonEncode({'likes': 2, 'liked': true}), 200);
+    });
+    addTearDown(() {
+      ServicoApi.httpClient.close();
+      ServicoApi.httpClient = clienteOriginal;
+    });
+
+    final captura = await ServicoApi.captura(1, email: 'erick@galeria.com');
+
+    expect(captura['liked'], isTrue);
+    expect(captura['likes'], 2);
+  });
+
   testWidgets('A curtida alterna o coração e não oferece compartilhamento', (
     WidgetTester tester,
   ) async {
@@ -90,7 +108,7 @@ void main() {
 
   test('Os comentários estão ligados às capturas existentes', () async {
     final estado = GerenciadorEstado();
-    estado.carregarComentarios([
+    estado.carregarComentarios(1, [
       {
         '_id': 1,
         'capturaId': 1,
@@ -108,7 +126,7 @@ void main() {
     const email = 'erick@galeria.com';
     estado.login(Usuario('Erick Gamer', email));
 
-    estado.carregarComentarios([
+    estado.carregarComentarios(1, [
       {
         '_id': 1,
         'capturaId': 1,
@@ -117,8 +135,14 @@ void main() {
         'datetime': '2026-10-14T19:05:00.000Z',
       },
     ]);
-    estado.adicionarComentario(1, 'Minha captura favorita.');
-    estado.alternarCurtida(1, 0, email);
+    estado.adicionarComentario(1, {
+      '_id': 2,
+      'capturaId': 1,
+      'user': {'email': email, 'name': 'Erick Gamer'},
+      'content': 'Minha captura favorita.',
+      'datetime': '2026-10-14T19:10:00.000Z',
+    });
+    estado.sincronizarCurtida(1, 1, email, true);
 
     estado.exibirGaleria();
     estado.exibirDetalhes(1);
@@ -136,6 +160,24 @@ void main() {
       estado.comentariosDaCaptura(1).first['_id'] as int,
     );
     expect(estado.comentariosDaCaptura(1), hasLength(1));
+    estado.carregarComentarios(2, []);
+    expect(estado.comentariosDaCaptura(2), isEmpty);
+    estado.carregarComentarios(1, []);
+    expect(estado.comentariosDaCaptura(1), isEmpty);
+  });
+
+  test('O estado das curtidas segue a resposta do backend', () {
+    final estado = GerenciadorEstado();
+    const email = 'erick@galeria.com';
+
+    estado.sincronizarCurtida(1, 3, email, true);
+    estado.sincronizarCurtida(2, 1, email, true);
+    estado.sincronizarCurtida(1, 2, email, false);
+
+    expect(estado.curtidasDaCaptura(1, 0), 2);
+    expect(estado.usuarioCurtiuCaptura(1, email), isFalse);
+    expect(estado.curtidasDaCaptura(2, 0), 1);
+    expect(estado.usuarioCurtiuCaptura(2, email), isTrue);
   });
 
   testWidgets('A galeria inicializa', (WidgetTester tester) async {

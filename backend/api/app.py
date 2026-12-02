@@ -1,9 +1,9 @@
 import os
 from datetime import datetime, timezone
 
-import psycopg
-from flask import Flask, jsonify, request
-from flask_cors import CORS
+import psycopg # pyright: ignore[reportMissingImports]
+from flask import Flask, jsonify, request # pyright: ignore[reportMissingImports]
+from flask_cors import CORS # pyright: ignore[reportMissingModuleSource]
 
 app = Flask(__name__)
 CORS(app)
@@ -18,7 +18,7 @@ def db():
     return psycopg.connect(DATABASE_URL)
 
 
-def capture_row(row):
+def capture_row(row, user_email=None):
     capture_id = row["id"]
     with db() as conn:
         with conn.cursor() as cur:
@@ -30,6 +30,15 @@ def capture_row(row):
                 {"type": blob[0], "file": blob[1]}
                 for blob in cur.fetchall()
             ]
+            cur.execute(
+                "SELECT COUNT(*), "
+                "COALESCE(BOOL_OR(users.email = %s), FALSE) "
+                "FROM capture_likes "
+                "JOIN users ON users.id = capture_likes.user_id "
+                "WHERE capture_likes.capture_id = %s",
+                (user_email, capture_id),
+            )
+            likes, liked = cur.fetchone()
     return {
         "_id": row["id"],
         "tipo": row["type"],
@@ -41,7 +50,8 @@ def capture_row(row):
             "plataforma": row["platform"],
             "blobs": blobs,
         },
-        "likes": row["likes"],
+        "likes": likes,
+        "liked": liked,
     }
 
 
@@ -72,6 +82,7 @@ def captures():
     limit = min(max(int(request.args.get("limit", 2)), 1), 50)
     capture_type = request.args.get("tipo")
     query = request.args.get("q", "").strip()
+    user_email = request.args.get("email")
 
     where = []
     params = []
@@ -101,7 +112,7 @@ def captures():
             )
             rows = cur.fetchall()
 
-    items = [capture_row(row) for row in rows]
+    items = [capture_row(row, user_email) for row in rows]
     return jsonify({
         "capturas": items,
         "offset": offset,
@@ -113,6 +124,7 @@ def captures():
 
 @app.get("/captures/<int:capture_id>")
 def capture(capture_id):
+    user_email = request.args.get("email")
     with db() as conn:
         with conn.cursor(row_factory=psycopg.rows.dict_row) as cur:
             cur.execute(
@@ -123,7 +135,7 @@ def capture(capture_id):
             row = cur.fetchone()
     if not row:
         return jsonify({"error": "Captura nao encontrada"}), 404
-    return jsonify(capture_row(row))
+    return jsonify(capture_row(row, user_email))
 
 
 @app.get("/captures/<int:capture_id>/comments")
@@ -219,6 +231,12 @@ def toggle_like(capture_id):
         return jsonify({"error": "Email obrigatorio"}), 400
     with db() as conn:
         with conn.cursor(row_factory=psycopg.rows.dict_row) as cur:
+            cur.execute(
+                "SELECT id FROM captures WHERE id = %s FOR UPDATE",
+                (capture_id,),
+            )
+            if not cur.fetchone():
+                return jsonify({"error": "Captura nao encontrada"}), 404
             cur.execute("SELECT id FROM users WHERE email = %s", (email,))
             user = cur.fetchone()
             if not user:
@@ -240,15 +258,14 @@ def toggle_like(capture_id):
                     (capture_id, user["id"]),
                 )
             cur.execute(
-                "UPDATE captures SET likes = "
-                "(SELECT COUNT(*) FROM capture_likes WHERE capture_id = %s) "
-                "WHERE id = %s",
-                (capture_id, capture_id),
-            )
-            cur.execute(
-                "SELECT likes FROM captures WHERE id = %s",
+                "SELECT COUNT(*) AS likes FROM capture_likes "
+                "WHERE capture_id = %s",
                 (capture_id,),
             )
             likes = cur.fetchone()["likes"]
+            cur.execute(
+                "UPDATE captures SET likes = %s WHERE id = %s",
+                (likes, capture_id),
+            )
         conn.commit()
     return jsonify({"likes": likes, "liked": not liked})

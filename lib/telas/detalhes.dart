@@ -77,7 +77,7 @@ class _DetalhesState extends State<Detalhes> {
   }
 
   Future<dynamic> _acessarCaptura(int idCaptura) async {
-    return ServicoApi.captura(idCaptura);
+    return ServicoApi.captura(idCaptura, email: estadoApp.usuario?.email);
   }
 
   void _carregarCaptura() {
@@ -89,6 +89,15 @@ class _DetalhesState extends State<Detalhes> {
       setState(() {
         _captura = captura;
       });
+      final usuario = estadoApp.usuario;
+      if (usuario != null) {
+        estadoApp.sincronizarCurtida(
+          captura["_id"] as int,
+          captura["likes"] as int,
+          usuario.email,
+          captura["liked"] as bool,
+        );
+      }
       _carregarComentarios();
     });
   }
@@ -108,7 +117,7 @@ class _DetalhesState extends State<Detalhes> {
         return;
       }
 
-      estadoApp.carregarComentarios(comentarios);
+      estadoApp.carregarComentarios(_captura["_id"] as int, comentarios);
       setState(() {
         _comentarios = estadoApp.comentariosDaCaptura(_captura["_id"] as int);
         _carregandoComentarios = false;
@@ -243,7 +252,7 @@ class _DetalhesState extends State<Detalhes> {
         usuario.nome,
         texto,
       );
-      estadoApp.adicionarComentario(idCaptura, texto);
+      estadoApp.adicionarComentario(idCaptura, comentario);
       if (!mounted) return;
       setState(() {
         _comentarios.insert(0, comentario);
@@ -272,14 +281,18 @@ class _DetalhesState extends State<Detalhes> {
     }
 
     final idCaptura = _captura["_id"] as int;
-    final curtidasIniciais = _captura["likes"] as int;
     final vaiCurtir = !estadoApp.usuarioCurtiuCaptura(idCaptura, usuario.email);
     try {
       final resultado = await ServicoApi.alternarCurtida(
         idCaptura,
         usuario.email,
       );
-      estadoApp.alternarCurtida(idCaptura, curtidasIniciais, usuario.email);
+      estadoApp.sincronizarCurtida(
+        idCaptura,
+        resultado["likes"] as int,
+        usuario.email,
+        resultado["liked"] as bool,
+      );
       if (!mounted) return;
       setState(() {
         _captura['likes'] = resultado['likes'];

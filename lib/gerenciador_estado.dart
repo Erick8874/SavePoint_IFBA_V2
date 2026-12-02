@@ -19,8 +19,6 @@ class GerenciadorEstado extends ChangeNotifier {
   final Map<int, int> _curtidasPorCaptura = {};
   final Set<String> _capturasCurtidasPorUsuario = {};
   final Map<int, List<Map<String, dynamic>>> _comentariosPorCaptura = {};
-  bool _comentariosCarregados = false;
-  int _proximoIdComentario = 1;
 
   int curtidasDaCaptura(int idCaptura, int curtidasIniciais) {
     return _curtidasPorCaptura[idCaptura] ?? curtidasIniciais;
@@ -30,36 +28,26 @@ class GerenciadorEstado extends ChangeNotifier {
     return _capturasCurtidasPorUsuario.contains('$email:$idCaptura');
   }
 
-  void alternarCurtida(int idCaptura, int curtidasIniciais, String email) {
+  void sincronizarCurtida(
+    int idCaptura,
+    int curtidas,
+    String email,
+    bool usuarioCurtiu,
+  ) {
     final chave = '$email:$idCaptura';
-    final curtidasAtuais = curtidasDaCaptura(idCaptura, curtidasIniciais);
-
-    if (_capturasCurtidasPorUsuario.remove(chave)) {
-      _curtidasPorCaptura[idCaptura] = (curtidasAtuais - 1).clamp(0, 1 << 31);
-    } else {
+    _curtidasPorCaptura[idCaptura] = curtidas;
+    if (usuarioCurtiu) {
       _capturasCurtidasPorUsuario.add(chave);
-      _curtidasPorCaptura[idCaptura] = curtidasAtuais + 1;
+    } else {
+      _capturasCurtidasPorUsuario.remove(chave);
     }
-
     notifyListeners();
   }
 
-  void carregarComentarios(List<dynamic> comentarios) {
-    if (_comentariosCarregados) {
-      return;
-    }
-
-    for (final item in comentarios) {
-      final comentario = Map<String, dynamic>.from(item as Map);
-      final idCaptura = comentario['capturaId'] as int;
-      _comentariosPorCaptura.putIfAbsent(idCaptura, () => []).add(comentario);
-      final idComentario = comentario['_id'] as int;
-      if (idComentario >= _proximoIdComentario) {
-        _proximoIdComentario = idComentario + 1;
-      }
-    }
-
-    _comentariosCarregados = true;
+  void carregarComentarios(int idCaptura, List<dynamic> comentarios) {
+    _comentariosPorCaptura[idCaptura] = comentarios
+        .map((item) => Map<String, dynamic>.from(item as Map))
+        .toList();
     notifyListeners();
   }
 
@@ -69,23 +57,10 @@ class GerenciadorEstado extends ChangeNotifier {
     );
   }
 
-  void adicionarComentario(int idCaptura, String conteudo) {
-    final usuarioAtual = _usuario;
-    if (usuarioAtual == null) {
-      return;
-    }
-
-    _comentariosPorCaptura.putIfAbsent(idCaptura, () => []).insert(0, {
-      '_id': _proximoIdComentario++,
-      'capturaId': idCaptura,
-      'user': {
-        'userId': usuarioAtual.email,
-        'email': usuarioAtual.email,
-        'name': usuarioAtual.nome,
-      },
-      'datetime': DateTime.now().toIso8601String(),
-      'content': conteudo,
-    });
+  void adicionarComentario(int idCaptura, Map<String, dynamic> comentario) {
+    _comentariosPorCaptura
+        .putIfAbsent(idCaptura, () => [])
+        .insert(0, Map<String, dynamic>.from(comentario));
     notifyListeners();
   }
 

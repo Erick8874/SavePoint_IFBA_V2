@@ -77,20 +77,3 @@ VALUES
   (7, 'image', 'recursos/imagens/NigthCity_Lugar.jpg'),
   (8, 'image', 'recursos/imagens/CyberPunk_Easteregg.JPG')
 ON CONFLICT DO NOTHING;
-
-INSERT INTO comments (id, capture_id, user_id, datetime, content)
-VALUES
-  (1, 1, 2, '2026-10-14T18:20:00Z', 'Acho que já vi algo parecido em outro jogo.')
-ON CONFLICT (id) DO NOTHING;
-
-SELECT setval(
-  pg_get_serial_sequence('comments', 'id'),
-  COALESCE(MAX(id), 1),
-  true
-) FROM comments;
-
-INSERT INTO comments (capture_id, user_id, datetime, content)
-VALUES
-  (2, 3, '2026-10-14T19:05:00Z', 'Como é que pega isso agora???'),
-  (3, 4, '2026-10-14T20:15:00Z', 'Japantown a noite é a parte mais bonita de Night City.'),
-  (4, 5, '2026-10-14T21:10:00Z', 'Esse aí se quebrou kkkk.');

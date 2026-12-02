@@ -54,8 +54,9 @@ class ServicoApi {
     return jsonDecode(resposta.body) as Map<String, dynamic>;
   }
 
-  static Future<Map<String, dynamic>> captura(int id) async {
-    final resposta = await httpClient.get(_uri('/captures/$id'));
+  static Future<Map<String, dynamic>> captura(int id, {String? email}) async {
+    final query = email == null ? null : {'email': email};
+    final resposta = await httpClient.get(_uri('/captures/$id', query));
     if (resposta.statusCode != 200) {
       throw Exception('Captura não encontrada');
     }
